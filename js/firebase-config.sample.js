@@ -5,13 +5,14 @@
 //  データは DB_ROOT 以下（tagiron/rooms/...）にだけ書き込みます。
 // =========================================================
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
-  projectId: "YOUR_PROJECT",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "000000000000",
-  appId: "1:000000000000:web:0000000000000000",
+  apiKey: "AIzaSyAn6u2ggfaInkklSI2pG-IR45JrDLbPfvk",
+  authDomain: "nqasobi.firebaseapp.com",
+  databaseURL: "https://nqasobi-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "nqasobi",
+  storageBucket: "nqasobi.firebasestorage.app",
+  messagingSenderId: "681199953090",
+  appId: "1:681199953090:web:502d8ae0a51f7b12fa875b",
+  measurementId: "G-JD181WXTYN"
 };
 
 // 将来 YOMEN / モアイロンリ を追加するときは "yomen" などに分ける想定
