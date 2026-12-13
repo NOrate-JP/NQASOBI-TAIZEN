@@ -95,3 +95,12 @@ export function loadProfile() {
   return p;
 }
 export function saveProfile(p) { localStorage.setItem('bg_profile', JSON.stringify(p)); }
+
+// 中身が変わったときだけ書き換える（毎回作り直すと一瞬ちらつくため）。書き換えたら true
+export function setHTML(el, html) {
+  if (!el) return false;
+  if (el._html === html) return false;
+  el.innerHTML = html;
+  el._html = html;
+  return true;
+}

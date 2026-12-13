@@ -7,7 +7,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import * as R from './rules.js';
 import { cpuDecide, cpuEagerGuess } from './cpu.js';
 import * as TX from './textures.js';
-import { $, esc, toast, openModal, closeModal, avatarSVG, SEAT_COLORS } from '../../core/ui.js';
+import { $, esc, toast, openModal, closeModal, avatarSVG, SEAT_COLORS, setHTML } from '../../core/ui.js';
 import { Sfx } from '../../core/sfx.js';
 import { easeOutBack } from '../../core/table3d.js';
 import { bigBanner, firstPlayerRoulette } from '../../core/intro.js';
@@ -89,6 +89,7 @@ export const rulesHTML = `
 
 // ---------------- タイトル背景の飾り ----------------
 export function decorate(table) {
+  table.setFeltLines(null);
   const items = [];
   const rnd = (a, b) => a + Math.random() * (b - a);
   const cards = R.CARDS.slice().sort(() => Math.random() - 0.5).slice(0, 6);
@@ -150,6 +151,9 @@ export function mount(ctx) {
   const later = (fn, ms) => { const h = setTimeout(() => { timers.delete(h); if (!destroyed) fn(); }, ms); timers.add(h); return h; };
   const wait = ms => new Promise(r => later(r, ms));
 
+  // 使うテクスチャを先に準備（初めて出る瞬間のちらつき防止）
+  T.warm([...Array(20).keys()].map(id => TX.tileFrontTex(R.tileNum(id), R.tileColor(id))).concat([TX.tileBackTex(), TX.cardBackTex(), TX.screenTex(), TX.screenPlainTex()], R.CARDS.map(c => TX.cardTex(c.id))));
+
   // ---------------- HUD ----------------
   const hud = document.createElement('div');
   hud.id = 'gameHud';
@@ -195,9 +199,11 @@ export function mount(ctx) {
     if (m === 'sfx') toast(Sfx.toggle() ? '効果音 ON' : '効果音 OFF');
     if (m === 'exit') confirmExit();
   };
-  q('#tgLog').onclick = () => { Sfx.click(); q('#tgMemoPanel').classList.add('hidden'); q('#tgLogPanel').classList.toggle('hidden'); renderLog(); };
-  q('#tgLogClose').onclick = () => q('#tgLogPanel').classList.add('hidden');
-  q('#tgMemo').onclick = () => { Sfx.click(); q('#tgLogPanel').classList.add('hidden'); q('#tgMemoPanel').classList.toggle('hidden'); renderMemo(); };
+  q('#tgLog').onclick = () => { Sfx.click(); q('#tgLogPanel').classList.toggle('hidden'); syncPanels(); renderLog(); };
+  q('#tgLogClose').onclick = () => { q('#tgLogPanel').classList.add('hidden'); syncPanels(); };
+  // 履歴とメモは同時に開ける（両方開いたら重ならない配置にする）
+  function syncPanels() { hud.classList.toggle('memo-open', !q('#tgMemoPanel').classList.contains('hidden')); hud.classList.toggle('log-open', !q('#tgLogPanel').classList.contains('hidden')); }
+  q('#tgMemo').onclick = () => { Sfx.click(); q('#tgMemoPanel').classList.toggle('hidden'); syncPanels(); renderMemo(); };
   q('#tgGuess').onclick = () => { Sfx.click(); openGuess(); };
   q('#tgPass').onclick = () => act({ type: 'pass', by: myId });
   q('#tgPeek').onclick = () => { peek = !peek; Sfx.click(); applyPeek(); q('#tgPeek').classList.toggle('on', peek); };
@@ -392,8 +398,10 @@ export function mount(ctx) {
   }
 
   function syncDeck() {
-    deckPile.clear();
     const cnt = state.deck.length;
+    if (deckPile.userData.cnt === cnt) return;
+    deckPile.userData.cnt = cnt;
+    deckPile.clear();
     if (!cnt) return;
     const h = 0.035 * cnt;
     const body = new THREE.Mesh(new RoundedBoxGeometry(CARD_W, h, CARD_D, 2, 0.02), new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.6 }));
@@ -463,7 +471,6 @@ export function mount(ctx) {
     for (const m of cardObjs.values()) m.visible = false;
     const deckSaved = deckPile.visible; deckPile.visible = false;
     await wait(300);
-    await bigBanner('タイルを配ります', 1000);
     // 1枚ずつ順番に配る
     const n = state.handSize;
     const targets = [...seats.map(s => s.tiles), ...(centerTiles.length ? [centerTiles] : [])];
@@ -489,7 +496,6 @@ export function mount(ctx) {
     if (seats.some(s => s.own)) { Sfx.card(); await wait(900); }
     // 質問カード
     deckPile.visible = deckSaved;
-    await bigBanner('質問カードを並べます', 900);
     [...cardObjs.values()].forEach((m, i) => { m.visible = true; dealCardFromDeck(m, slotPos(state.field.indexOf(m.userData.cardId)), i * 0.15); later(() => Sfx.card(), i * 150); });
     await wait(6 * 150 + 1100);
     // 先攻を決める
@@ -643,7 +649,7 @@ export function mount(ctx) {
       st.avatarEl.classList.toggle('active', !!cur && cur.id === st.pid && s.phase !== 'ended' && !introRunning);
       const status = s.status[st.pid];
       const r = (s.ranks || []).findIndex(x => x.id === st.pid) + 1;
-      st.avatarEl.querySelector('.avatar-status').innerHTML = r ? `<span class="rank-badge">${r}位</span>` : status === 'lost' ? '<span class="out-badge">脱落</span>' : '';
+ setHTML(st.avatarEl.querySelector('.avatar-status'), r ? `<span class="rank-badge">${r}位</span>` : status === 'lost' ? '<span class="out-badge">脱落</span>' : '');
       st.avatarEl.classList.toggle('lost', status === 'lost');
     }
   }
@@ -656,14 +662,14 @@ export function mount(ctx) {
     const myTurn = isMyTurn();
     hud.classList.toggle('intro', introRunning);
     hud.classList.toggle('spectator', spec);
-    if (s.phase === 'ended') q('#tgTurn').innerHTML = '<span class="tp-text">ゲーム終了</span>';
-    else q('#tgTurn').innerHTML = `<span class="tp-av">${avatarSVG(cur.seed ?? cur.name, seatColor(cur.id))}</span><span class="tp-text">${myTurn ? '<b>あなた</b>の番' : `${esc(cur.name)}の番`}</span><span class="tp-round">${s.turnNo}巡目</span>`;
+    if (s.phase === 'ended') setHTML(q('#tgTurn'), '<span class="tp-text">ゲーム終了</span>');
+    else setHTML(q('#tgTurn'), `<span class="tp-av">${avatarSVG(cur.seed ?? cur.name, seatColor(cur.id))}</span><span class="tp-text">${myTurn ? '<b>あなた</b>の番' : `${esc(cur.name)}の番`}</span><span class="tp-round">${s.turnNo}巡目</span>`);
     q('#tgDeck').textContent = `山札 ${s.deck.length}`;
     renderStatus();
     q('#tgTimer').classList.toggle('hidden', !multi());
     if (multi() && s.phase === 'ended') q('#tgTimer').textContent = '終了';
     q('#tgRanks').classList.toggle('hidden', !multi() || !s.ranks.length);
-    q('#tgRanks').innerHTML = s.ranks.map((r, i) => `<div class="rk"><b>${i + 1}位</b><span style="color:${seatColor(r.id)}">${esc(pname(r.id))}</span><span class="tm">${fmtFine(r.ms)}</span></div>`).join('');
+    setHTML(q('#tgRanks'), s.ranks.map((r, i) => `<div class="rk"><b>${i + 1}位</b><span style="color:${seatColor(r.id)}">${esc(pname(r.id))}</span><span class="tm">${fmtFine(r.ms)}</span></div>`).join(''));
     let banner = '';
     if (introRunning) banner = '';
     else if (spec) banner = '👀 観戦中';
@@ -683,7 +689,7 @@ export function mount(ctx) {
     else if (canAsk()) hint = '質問カードをえらんでね';
     else if (myTurn) hint = '宣言するかパスしてください';
     else hint = `${esc(cur.name)}が考え中…` + (multi() && s.status[myId] === 'active' ? '（宣言はいつでもOK）' : '');
-    q('#tgHint').innerHTML = hint;
+    setHTML(q('#tgHint'), hint);
     q('#tgHint').classList.toggle('my-turn', canAsk() || (myTurn && !busy() && s.phase !== 'ended'));
     const meActive = s.status[myId] === 'active' || (s.phase === 'final' && s.finalFor === myId);
     q('#tgGuess').disabled = spec || introRunning || (multi() ? !(s.phase === 'play' && s.status[myId] === 'active') : !(myTurn && meActive && !busy()));
@@ -699,8 +705,8 @@ export function mount(ctx) {
     const spec = isSpectator();
     const tabs = spec ? [['all', 'すべて']] : [['opp', state.players.length === 2 ? '相手の情報' : 'ほかの人の情報'], ['me', '自分の情報'], ['all', 'すべて']];
     if (!tabs.some(t => t[0] === logTab)) logTab = tabs[0][0];
-    q('#tgTabs').innerHTML = tabs.map(([k, l]) => `<button class="tab ${k === logTab ? 'sel' : ''}" data-t="${k}">${l}</button>`).join('');
-    q('#tgTabs').querySelectorAll('[data-t]').forEach(b => b.onclick = () => { logTab = b.dataset.t; Sfx.click(); renderLog(); });
+    if (setHTML(q('#tgTabs'), tabs.map(([k, l]) => `<button class="tab ${k === logTab ? 'sel' : ''}" data-t="${k}">${l}</button>`).join('')))
+      q('#tgTabs').querySelectorAll('[data-t]').forEach(b => b.onclick = () => { logTab = b.dataset.t; Sfx.click(); renderLog(); });
     const items = [];
     for (const e of state.log.slice().reverse()) {
       if (e.t === 'q') {
@@ -715,7 +721,7 @@ export function mount(ctx) {
       } else if (e.t === 'p' && logTab === 'all') items.push(`<div class="log-item"><b>${esc(pname(e.by))}</b> はパス</div>`);
     }
     const empty = logTab === 'me' ? 'まだ相手に教えた情報はありません' : 'まだ情報はありません';
-    q('#tgLogList').innerHTML = items.join('') || `<p class="note">${empty}</p>`;
+    setHTML(q('#tgLogList'), items.join('') || `<p class="note">${empty}</p>`);
   }
 
   // ---------------- メモ（20枚のON/OFF＋自由メモ） ----------------
@@ -742,7 +748,7 @@ export function mount(ctx) {
     });
     panel.querySelector('#tgMemoText').oninput = e => { memo.text = e.target.value; saveMemo(); };
     panel.querySelector('#tgMemoReset').onclick = () => { memo.off = {}; saveMemo(); renderMemo(); };
-    panel.querySelector('#tgMemoClose').onclick = () => panel.classList.add('hidden');
+    panel.querySelector('#tgMemoClose').onclick = () => { panel.classList.add('hidden'); syncPanels(); };
   }
 
   // ---------------- CPU（ホストの端末が動かす） ----------------

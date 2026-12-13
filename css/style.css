@@ -443,3 +443,33 @@ input:focus, select:focus { border-color: var(--blue); background: #fff; }
   .ed-grid { grid-template-columns: repeat(3, 54px); } .ed-cell { height: 54px; } .ed-l.top span, .ed-l.bottom span { width: 56px; } .ed-l.left span, .ed-l.right span { height: 56px; }
   .ak-grid { grid-template-columns: repeat(3, 52px); } .ak-c { height: 52px; } .ak-l { width: 52px; } .ak-col .ak-l { height: 52px; }
 }
+
+/* ===== v7: TAGIRON 履歴とメモを同時に ===== */
+#gameHud.log-open .memo-panel { left: 12px; transform: none; width: min(520px, calc(100vw - 400px)); }
+@media (max-width: 900px) {
+  #gameHud.log-open .memo-panel { left: 50%; transform: translateX(-50%); width: calc(100vw - 16px); }
+  #gameHud.memo-open.log-open .side-panel { left: 8px; right: 8px; width: auto; top: calc(62px + env(safe-area-inset-top)); bottom: 430px; }
+}
+/* ===== v7: YOMEN 3Dエディタ ===== */
+.ym-editor { width: min(460px, calc(100vw - 16px)); left: 12px; transform: none; bottom: calc(14px + env(safe-area-inset-bottom)); padding: 10px 12px 10px; }
+#gameHud.editing .hud-bottom-right { bottom: calc(14px + env(safe-area-inset-bottom)); }
+#gameHud.editing .hint-pill, #gameHud.editing .avatar.me { display: none; }
+.ed3-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 14px; }
+.ed3-row { margin-top: 6px; }
+.btns-row { display: flex; gap: 6px; }
+.btns-row .btn.primary, .btns-row .btn.danger { flex: 1; }
+.ed-col.erase i { background: none; box-shadow: none; width: auto; height: 16px; font-style: normal; line-height: 16px; }
+.ed3-zoom { position: absolute; right: 12px; top: 44px; display: flex; flex-direction: column; gap: 4px; display: none; }
+.ed3-tip { font-size: 11px; }
+@media (max-width: 640px) {
+  .ym-editor { left: 8px; right: 8px; width: auto; }
+  .ed3-zoom { display: flex; position: fixed; right: 12px; top: 120px; }
+  #gameHud.editing .hud-bottom-right { display: none; }
+}
+@media (max-width: 640px) {
+  .hud-bottom-right { flex-direction: row; left: 8px; right: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  #gameHud .memo-panel { bottom: calc(62px + env(safe-area-inset-bottom)); }
+  #gameHud.memo-open .memo-panel textarea { min-height: 40px; }
+  #gameHud.memo-open.log-open .side-panel { bottom: 350px; }
+  #gameHud.memo-open .hint-pill { display: none; }
+}

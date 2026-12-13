@@ -9,30 +9,31 @@ export const easeOutBack = t => { const c1 = 1.5, c3 = c1 + 1; return 1 + c3 * M
 
 export const TABLE_W = 30, TABLE_D = 19;
 
-function feltTexture(lines) {
-  const W = 2048, H = Math.round(2048 * TABLE_D / TABLE_W);
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
+// フェルトの下地（ノイズ）は1回だけ作って使い回す。白線はその上に描き足す
+let feltBase = null;
+const FELT_W = 2048, FELT_H = Math.round(2048 * TABLE_D / TABLE_W);
+function feltBaseCanvas() {
+  if (feltBase) return feltBase;
+  const c = document.createElement('canvas'); c.width = FELT_W; c.height = FELT_H;
   const g = c.getContext('2d');
-  // ベース（中央が明るいグラデーション）
-  const grad = g.createRadialGradient(W / 2, H / 2, 100, W / 2, H / 2, W * 0.65);
+  const grad = g.createRadialGradient(FELT_W / 2, FELT_H / 2, 100, FELT_W / 2, FELT_H / 2, FELT_W * 0.65);
   grad.addColorStop(0, '#45a149'); grad.addColorStop(1, '#2c7d36');
-  g.fillStyle = grad; g.fillRect(0, 0, W, H);
-  // フェルトの繊維っぽいノイズ
-  const img = g.getImageData(0, 0, W, H); const d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const n = (Math.random() - 0.5) * 14;
-    d[i] += n; d[i + 1] += n; d[i + 2] += n;
-  }
+  g.fillStyle = grad; g.fillRect(0, 0, FELT_W, FELT_H);
+  const img = g.getImageData(0, 0, FELT_W, FELT_H); const d = img.data;
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 14; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
   g.putImageData(img, 0, 0);
-  // 白いライン
-  const sx = W / TABLE_W, sz = H / TABLE_D;
-  g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 6; g.lineCap = 'round';
+  return (feltBase = c);
+}
+function drawFelt(canvas, lines) {
+  const g = canvas.getContext('2d');
+  g.drawImage(feltBaseCanvas(), 0, 0);
+  const sx = FELT_W / TABLE_W, sz = FELT_H / TABLE_D;
   const X = x => (x + TABLE_W / 2) * sx, Z = z => (z + TABLE_D / 2) * sz;
+  g.save();
+  g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 6; g.lineCap = 'round';
   g.strokeRect(X(-14.2), Z(-8.7), 28.4 * sx, 17.4 * sz);
   if (lines) lines(g, X, Z, sx);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
+  g.restore();
 }
 
 export class Table3D {
@@ -94,7 +95,10 @@ export class Table3D {
     top.position.y = -0.52; top.receiveShadow = true;
     s.add(top);
     // フェルト
-    this.feltMat = new THREE.MeshStandardMaterial({ map: feltTexture(), roughness: 0.95 });
+    this.feltCanvas = document.createElement('canvas'); this.feltCanvas.width = FELT_W; this.feltCanvas.height = FELT_H;
+    drawFelt(this.feltCanvas, null);
+    const ft = new THREE.CanvasTexture(this.feltCanvas); ft.colorSpace = THREE.SRGBColorSpace; ft.anisotropy = 8;
+    this.feltMat = new THREE.MeshStandardMaterial({ map: ft, roughness: 0.95 });
     const felt = this.felt = new THREE.Mesh(new THREE.PlaneGeometry(TABLE_W, TABLE_D), this.feltMat);
     felt.rotation.x = -Math.PI / 2; felt.position.y = 0.0; felt.receiveShadow = true;
     s.add(felt);
@@ -104,7 +108,10 @@ export class Table3D {
   }
 
   // ゲームごとにフェルトの白線を描き直す
-  setFeltLines(fn) { this.feltMat.map.dispose(); this.feltMat.map = feltTexture(fn); this.feltMat.needsUpdate = true; }
+  // 同じテクスチャを描き直すだけ（差し替えないので一瞬消えることがない）
+  setFeltLines(fn) { drawFelt(this.feltCanvas, fn); this.feltMat.map.needsUpdate = true; }
+  // テクスチャを先にGPUへ送っておく（初登場時の白飛び・ちらつき防止）
+  warm(textures) { for (const t of textures) { try { this.renderer.initTexture(t); } catch (e) {} } }
 
   // テーブルに文字のステンシル（"LAST CARD" 風の薄い模様）
   addStencil(text, x, z, w, opts = {}) {
@@ -128,25 +135,45 @@ export class Table3D {
     this.camera.aspect = w / h;
     this.camera.fov = w / h < 0.8 ? 40 : 30;
     this.camera.updateProjectionMatrix();
+    this._applyShift();
     this.fit();
   }
+  _camPose(cam, dist, look = this.lookAt, pitch = this.pitch, yaw = 0) {
+    const p = THREE.MathUtils.degToRad(pitch);
+    cam.position.set(look.x + Math.sin(yaw) * Math.cos(p) * dist, look.y + Math.sin(p) * dist, look.z + Math.cos(yaw) * Math.cos(p) * dist);
+    cam.lookAt(look);
+    cam.updateMatrixWorld();
+  }
   _placeCamera(dist) {
-    const p = THREE.MathUtils.degToRad(this.pitch);
-    this.camera.position.set(this.lookAt.x, this.lookAt.y + Math.sin(p) * dist, this.lookAt.z + Math.cos(p) * dist);
-    this.camera.lookAt(this.lookAt);
-    this.camera.updateMatrixWorld();
+    this.goal = { dist, look: this.lookAt.clone(), pitch: this.pitch, yaw: 0 };
+    if (!this.camInit) { this.camInit = true; this._camPose(this.camera, dist); this.curLook = this.lookAt.clone(); }
+  }
+  // 特定の場所に寄って、ドラッグで回せるようにする（null で解除）
+  // shift: {x,y}px … パネルに隠れないよう、描画を画面上でずらす
+  setFocus(f) {
+    this.focus = f ? { look: f.look.clone(), dist: f.dist || 9, pitch: f.pitch ?? 45, yaw: f.yaw ?? 0, shift: f.shift || null } : null;
+    this._applyShift();
+  }
+  _applyShift() {
+    const w = this.renderer.domElement.clientWidth || window.innerWidth, h = this.renderer.domElement.clientHeight || window.innerHeight;
+    const sh = this.focus && this.focus.shift ? (typeof this.focus.shift === 'function' ? this.focus.shift() : this.focus.shift) : null;
+    if (sh) this.camera.setViewOffset(w, h, -sh.x, -sh.y, w, h); else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
   }
   // points が画面（余白を除く）に収まる距離を二分探索
   setFit(points, margin) { this.fitPoints = points; if (margin) this.fitMargin = { ...this.fitMargin, ...margin }; this.fit(); }
   fit() {
     const pts = this.fitPoints;
     if (!pts) { this._placeCamera(this.camDist); return; }
+    this.camera.updateProjectionMatrix();
     const w = this.renderer.domElement.clientWidth || window.innerWidth, h = this.renderer.domElement.clientHeight || window.innerHeight;
     const m = this.fitMargin;
+    const cam = this.fitCam || (this.fitCam = this.camera.clone());
+    cam.copy(this.camera); cam.clearViewOffset(); cam.updateProjectionMatrix();
     const ok = d => {
-      this._placeCamera(d);
+      this._camPose(cam, d);
       for (const p of pts) {
-        const v = p.clone().project(this.camera);
+        const v = p.clone().project(cam);
         const x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h;
         if (x < m.left || x > w - m.right || y < m.top || y > h - m.bottom) return false;
       }
@@ -165,21 +192,37 @@ export class Table3D {
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
     let down = null;
-    el.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
+    el.addEventListener('contextmenu', e => e.preventDefault());
+    el.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, yaw: this.focus?.yaw, pitch: this.focus?.pitch, drag: false }; });
     el.addEventListener('pointermove', e => {
       this._setPointer(e);
+      if (down && e.buttons && this.focus) {
+        const dx = e.clientX - down.x, dy = e.clientY - down.y;
+        if (Math.hypot(dx, dy) > 8) down.drag = true;
+        if (down.drag) {
+          this.focus.yaw = down.yaw - dx * 0.008;
+          this.focus.pitch = Math.max(12, Math.min(85, down.pitch + dy * 0.3));
+          return;
+        }
+      }
       const h = this._pick();
-      if (h !== this.hovered) { this.hovered = h; this.onHover && this.onHover(h); }
-      el.style.cursor = h ? 'pointer' : 'default';
+      this.onHover && this.onHover(h, this.lastHit);
+      this.hovered = h;
+      el.style.cursor = h ? 'pointer' : (this.focus ? 'grab' : 'default');
     });
     el.addEventListener('pointerup', e => {
-      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10) {
+      if (down && !down.drag && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10) {
         this._setPointer(e);
         const h = this._pick();
-        this.onPick && this.onPick(h, e);
+        this.onPick && this.onPick(h, e, this.lastHit);
       }
       down = null;
     });
+    el.addEventListener('wheel', e => {
+      if (!this.focus) return;
+      e.preventDefault();
+      this.focus.dist = Math.max(4, Math.min(20, this.focus.dist * (1 + Math.sign(e.deltaY) * 0.1)));
+    }, { passive: false });
   }
   _setPointer(e) {
     const r = this.renderer.domElement.getBoundingClientRect();
@@ -189,7 +232,8 @@ export class Table3D {
   _pick() {
     if (!this.pickables.length) return null;
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(this.pickables, true);
+    const hits = this.raycaster.intersectObjects(this.pickables, true).filter(h => h.object.visible && !h.object.userData.noPick);
+    this.lastHit = hits[0] || null;
     if (!hits.length) return null;
     let o = hits[0].object;
     while (o && !this.pickables.includes(o)) o = o.parent;
@@ -204,6 +248,7 @@ export class Table3D {
   }
   // HTML要素を3D座標に追従させる（getPoint は Vector3 を返す関数）
   anchor(el, getPoint, opts = {}) {
+    el.style.visibility = 'hidden'; // 位置が決まるまで出さない（左上に一瞬出るのを防ぐ）
     const a = { el, getPoint, opts };
     this.anchors.add(a);
     return () => this.anchors.delete(a);
@@ -233,6 +278,19 @@ export class Table3D {
     this.tweens = this.tweens.filter(t => !t.done);
     for (const f of this.tickers) f(dt, time);
 
+    // カメラをなめらかに目標へ
+    const G = this.focus || this.goal;
+    if (G) {
+      const tmp = this.tmpCam || (this.tmpCam = new THREE.PerspectiveCamera());
+      this._camPose(tmp, G.dist, G.look, G.pitch, G.yaw);
+      const k = 1 - Math.exp(-dt * 7);
+      this.camera.position.lerp(tmp.position, k);
+      this.curLook = this.curLook || G.look.clone();
+      this.curLook.lerp(G.look, k);
+      this.camera.lookAt(this.curLook);
+      this.camera.updateMatrixWorld();
+    }
+
     this.renderer.render(this.scene, this.camera);
 
     const el = this.renderer.domElement, W = el.clientWidth, H = el.clientHeight;
@@ -244,6 +302,7 @@ export class Table3D {
       const x = Math.max(pad, Math.min(W - pad, s.x)), y = Math.max(pad, Math.min(H - pad, s.y));
       a.el.style.display = '';
       a.el.style.transform = `translate(${x}px, ${y}px)`;
+      if (a.el.style.visibility) a.el.style.visibility = '';
     }
   }
 
@@ -254,6 +313,5 @@ export class Table3D {
     for (const a of this.anchors) a.el.remove();
     this.anchors.clear();
     this.pickables = []; this.onPick = null; this.onHover = null; this.hovered = null;
-    this.setFeltLines(null);
   }
 }
