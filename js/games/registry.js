@@ -13,9 +13,14 @@ const tagironIcon = `<svg viewBox="0 0 120 120"><rect width="120" height="120" r
 
 const yomenIcon = `<svg viewBox="0 0 120 120"><defs><linearGradient id="yg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7b5cff"/><stop offset="1" stop-color="#3b2aa8"/></linearGradient></defs>
   <rect width="120" height="120" rx="26" fill="url(#yg)"/>
-  <rect x="24" y="30" width="72" height="54" rx="10" fill="#fff" opacity=".95"/><rect x="34" y="40" width="22" height="16" rx="4" fill="#ffcf3f"/><rect x="62" y="40" width="22" height="16" rx="4" fill="#ff6b8a"/>
-  <rect x="34" y="60" width="22" height="16" rx="4" fill="#4fd1ff"/><rect x="62" y="60" width="22" height="16" rx="4" fill="#5be08a"/>
-  <text x="60" y="106" font-size="16" font-weight="900" text-anchor="middle" fill="#fff" font-family="Dela Gothic One, sans-serif">YOMEN</text></svg>`;
+  <g transform="translate(60 58)">
+    <path d="M0 -6 L22 5 L0 16 L-22 5Z" fill="#e53935"/><path d="M-22 5 L0 16 L0 30 L-22 19Z" fill="#b71c1c"/><path d="M22 5 L0 16 L0 30 L22 19Z" fill="#c62828"/>
+    <path d="M-11 -11.5 L11 -0.5 L-11 10.5 L-33 -0.5Z" fill="#fbc02d" transform="translate(0 -12)"/>
+    <path d="M-33 -12.5 L-11 -1.5 L-11 12 L-33 1Z" fill="#f9a825"/>
+    <path d="M11 -12 L33 -1 L11 10 L-11 -1Z" fill="#424242" transform="translate(0 -24)"/>
+    <path d="M-11 -25 L11 -14 L11 -1 L-11 -12Z" fill="#212121"/><path d="M33 -25 L11 -14 L11 -1 L33 -12Z" fill="#2e2e2e"/>
+  </g>
+  <text x="60" y="108" font-size="16" font-weight="900" text-anchor="middle" fill="#fff" font-family="Dela Gothic One, sans-serif">YOMEN</text></svg>`;
 
 const moaiIcon = `<svg viewBox="0 0 120 120"><defs><linearGradient id="mg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fd3ff"/><stop offset="1" stop-color="#ffd59a"/></linearGradient></defs>
   <rect width="120" height="120" rx="26" fill="url(#mg)"/>
@@ -34,7 +39,12 @@ export const GAMES = [
     settings: [{ key: 'rule2pWrong', label: '2人戦で宣言を外したとき', options: [['continue', '外れても続行'], ['lose', '外れたら負け']] }],
     load: () => import('./tagiron/index.js'),
   },
-  { key: 'yomen', name: 'YOMEN', kana: 'ヨメン', genre: '推理', players: '-', catch: 'じゅんび中', icon: yomenIcon, available: false },
+  {
+    key: 'yomen', name: 'YOMEN', kana: 'ヨメン', genre: '立体推理', players: '2人', minP: 2, maxP: 2, time: '15分', cpu: true,
+    catch: 'ついたての裏に組まれたブロックを、横や上からの景色だけで当てよう！',
+    icon: yomenIcon, available: true,
+    load: () => import('./yomen/index.js'),
+  },
   { key: 'moai', name: 'モアイロンリ', kana: 'モアイロンリ', genre: '論理パズル', players: '-', catch: 'じゅんび中', icon: moaiIcon, available: false },
 ];
 export const gameByKey = k => GAMES.find(g => g.key === k);

@@ -1,24 +1,27 @@
 // =========================================================
-//  ボードゲーム大全 ONLINE  ハブ（タイトル・ゲーム選択・ロビー・起動）
+//  ボードゲーム大全 ONLINE  ハブ
+//  タイトル → ルーム（作成/参加/ひとりで）→ ルーム内でゲーム選択・CPU追加・観戦 → ゲーム
 // =========================================================
 import { Table3D } from './core/table3d.js';
-import { Online, onlineAvailable, MAX_PLAYERS } from './core/online.js';
+import { OnlineRoom, LocalRoom, onlineAvailable, hostOf, roomPlayers } from './core/room.js';
 import { $, esc, toast, openModal, closeModal, avatarSVG, SEAT_COLORS, loadProfile, saveProfile } from './core/ui.js';
 import { Sfx } from './core/sfx.js';
 import { GAMES, gameByKey } from './games/registry.js';
 
 const table = new Table3D($('stage'), $('overlay'));
-const online = new Online();
 let profile = loadProfile();
-let ctrl = null;          // 起動中のゲーム
-let curGame = null;       // registry の項目
-let curMod = null;        // 読み込んだゲームモジュール
-let mode = null;          // 'cpu' | 'online'
-let room = null;
-let lastGameId = null;
-let cpuSetup = null;
+let backend = null;   // OnlineRoom | LocalRoom
+let room = null;      // 最新のルーム情報
+let ctrl = null;      // 起動中のゲーム
+let ctrlKey = null;   // 起動中ゲームの gameId
+let mods = {};        // 読み込み済みゲームモジュール
 
 const show = id => { for (const s of ['hub', 'lobby']) $(s).classList.toggle('hidden', s !== id); };
+const loadMod = async key => (mods[key] = mods[key] || await gameByKey(key).load());
+const me = () => backend && backend.uid;
+const isHost = () => !!room && hostOf(room) === me();
+const CPU_NAMES = ['ロボ太', 'ピコ', 'メカ子', 'ボルト', 'ギア', 'ネジ丸'];
+const LV = { easy: 'よわい', normal: 'ふつう', hard: 'つよい' };
 
 // ---------------- プロフィール ----------------
 function renderProfile() {
@@ -38,184 +41,173 @@ function editProfile() {
     b.querySelector('#pShuffle').onclick = () => { draft.seed = Math.floor(Math.random() * 1e9); Sfx.pop(); render(); };
     b.querySelectorAll('[data-c]').forEach(x => x.onclick = () => { draft.color = +x.dataset.c; Sfx.click(); render(); });
     b.querySelector('#pCancel').onclick = closeModal;
-    b.querySelector('#pOk').onclick = () => {
+    b.querySelector('#pOk').onclick = async () => {
       draft.name = (draft.name || '').trim().slice(0, 10) || 'プレイヤー';
       profile = draft; saveProfile(profile); renderProfile(); closeModal(); Sfx.pop();
+      if (backend && room) backend.update({ [`members/${me()}/name`]: profile.name, [`members/${me()}/seed`]: profile.seed, [`members/${me()}/color`]: profile.color });
     };
   });
   render();
 }
 
-// ---------------- ゲーム一覧 ----------------
-function renderGrid() {
-  $('gameGrid').innerHTML = GAMES.map((g, i) => `
-    <button class="game-tile ${g.available ? '' : 'locked'}" data-k="${g.key}" style="animation-delay:${i * 60}ms">
-      <div class="gt-icon">${g.icon}</div>
-      <div class="gt-name">${esc(g.name)}</div>
-      <div class="gt-meta">${g.available ? `${esc(g.genre)} ・ ${esc(g.players)}` : 'じゅんび中'}</div>
-    </button>`).join('');
-  $('gameGrid').querySelectorAll('.game-tile').forEach(el => el.onclick = () => {
-    const g = gameByKey(el.dataset.k);
-    if (!g.available) { Sfx.bad(); toast(`${g.name} はじゅんび中です`); return; }
-    Sfx.pop(); openDetail(g);
-  });
+// ---------------- タイトル ----------------
+function renderShowcase() {
+  $('showcase').innerHTML = GAMES.map(g => `<div class="sc-item ${g.available ? '' : 'locked'}"><div class="sc-icon">${g.icon}</div><div class="sc-name">${esc(g.name)}</div></div>`).join('');
 }
-
-function settingsHTML(g, values = {}) {
-  return (g.settings || []).map(s => `<label class="field small">${esc(s.label)}<select data-set="${s.key}">${s.options.map(([v, l]) => `<option value="${v}" ${values[s.key] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`).join('');
-}
-function readSettings(box) { const o = {}; box.querySelectorAll('[data-set]').forEach(el => o[el.dataset.set] = el.value); return o; }
-const savedSettings = key => { try { return JSON.parse(localStorage.getItem('bg_set_' + key) || '{}'); } catch (e) { return {}; } };
-
-async function openDetail(g) {
-  const mod = await g.load();
-  const sv = savedSettings(g.key);
-  openModal(`
-    <div class="detail-head"><div class="dh-icon">${g.icon}</div><div><div class="dh-name">${esc(g.name)}</div><div class="dh-kana">${esc(g.kana)}</div>
-      <div class="dh-chips"><span>${esc(g.genre)}</span><span>👥 ${esc(g.players)}</span>${g.time ? `<span>⏱ ${esc(g.time)}</span>` : ''}</div></div></div>
-    <p class="dh-catch">${esc(g.catch)}</p>
-    <div class="detail-actions">
-      ${g.cpu ? `<div class="da-card"><div class="da-title">🤖 CPUとあそぶ</div>
-        <div class="seg" id="cpuLv"><button data-v="easy">よわい</button><button data-v="normal" class="sel">ふつう</button><button data-v="hard">つよい</button></div>
-        <button class="btn primary big" id="dCpu">あそぶ</button></div>` : ''}
-      <div class="da-card"><div class="da-title">🌐 オンラインで ${esc(g.players)}</div>
-        <button class="btn green big" id="dCreate" ${onlineAvailable ? '' : 'disabled'}>ルームをつくる</button>
-        ${onlineAvailable ? '' : '<p class="note">js/firebase-config.js を設定するとオンラインで遊べます</p>'}</div>
-    </div>
-    <details class="detail-more"><summary>ルール設定</summary>${settingsHTML(g, sv)}</details>
-    <details class="detail-more"><summary>あそびかた</summary><div class="rules">${mod.rulesHTML || ''}</div></details>
-    <div class="btns"><button class="btn" id="dClose">とじる</button></div>`, b => {
-    let lv = localStorage.getItem('bg_cpulv') || 'normal';
-    const seg = b.querySelector('#cpuLv');
-    if (seg) {
-      const upd = () => seg.querySelectorAll('button').forEach(x => x.classList.toggle('sel', x.dataset.v === lv));
-      upd();
-      seg.querySelectorAll('button').forEach(x => x.onclick = () => { lv = x.dataset.v; localStorage.setItem('bg_cpulv', lv); Sfx.click(); upd(); });
-    }
-    const settings = () => { const s = readSettings(b); localStorage.setItem('bg_set_' + g.key, JSON.stringify(s)); return s; };
-    b.querySelector('#dClose').onclick = closeModal;
-    const cpuBtn = b.querySelector('#dCpu');
-    if (cpuBtn) cpuBtn.onclick = () => { const s = settings(); closeModal(); startCpu(g, mod, lv, s); };
-    b.querySelector('#dCreate').onclick = async () => {
-      const s = settings();
-      try { b.querySelector('#dCreate').disabled = true; await online.createRoom(g.key, profile, s); closeModal(); enterOnline(g, mod); }
-      catch (e) { toast('作成に失敗：' + e.message); b.querySelector('#dCreate').disabled = false; }
-    };
-  }, { cls: 'detail' });
-}
-
-// ---------------- コードで参加 ----------------
-$('joinBtn').onclick = async () => {
+$('btnCreate').onclick = async () => {
+  Sfx.pop();
+  if (!onlineAvailable) return toast('オンラインが設定されていません（js/firebase-config.js）');
+  try { $('btnCreate').disabled = true; const b = new OnlineRoom(); await b.create(profile); enterRoom(b); }
+  catch (e) { toast('作成に失敗：' + e.message); }
+  finally { $('btnCreate').disabled = false; }
+};
+$('btnJoin').onclick = async () => {
   Sfx.click();
   const code = $('joinCode').value.trim().toUpperCase();
-  if (!onlineAvailable) return toast('オンラインが設定されていません');
+  if (!onlineAvailable) return toast('オンラインが設定されていません（js/firebase-config.js）');
   if (code.length !== 4) return toast('4文字のルームコードを入れてね');
-  try {
-    $('joinBtn').disabled = true;
-    const key = await online.joinRoom(code, profile);
-    const g = gameByKey(key);
-    if (!g || !g.available) throw new Error('このゲームはまだ遊べません');
-    enterOnline(g, await g.load());
-  } catch (e) { toast(e.message); }
-  finally { $('joinBtn').disabled = false; }
+  try { $('btnJoin').disabled = true; const b = new OnlineRoom(); await b.join(code, profile); enterRoom(b); }
+  catch (e) { toast(e.message); }
+  finally { $('btnJoin').disabled = false; }
 };
-$('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('joinBtn').click(); });
+$('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnJoin').click(); });
+$('btnSolo').onclick = () => { Sfx.pop(); enterRoom(new LocalRoom(profile)); };
 
-// ---------------- ゲーム起動 ----------------
-function hubBackground() {
-  table.clear();
-  const g = GAMES.find(x => x.available);
-  g.load().then(m => { if (!ctrl && m.decorate) m.decorate(table); });
-}
-
-function startController(g, mod, state, myId) {
-  if (ctrl) ctrl.destroy();
-  curGame = g; curMod = mod;
-  show(null);
-  $('hub').classList.add('hidden');
-  lastGameId = state.gameId;
-  ctrl = mod.mount({
-    table, mode, myId, online,
-    now: () => (mode === 'online' ? online.now() : Date.now()),
-    isHost: () => mode === 'online' && room && online.hostOf(room) === online.uid,
-    onExit: () => exitToHub(),
-    onAgain: () => { if (mode === 'cpu') startCpu(cpuSetup.g, cpuSetup.mod, cpuSetup.level, cpuSetup.settings); else online.backToLobby(); },
-  });
-  ctrl.onState(state, true);
-}
-
-function startCpu(g, mod, level, settings) {
-  mode = 'cpu';
-  cpuSetup = { g, mod, level, settings };
-  const lvName = { easy: 'よわい', normal: 'ふつう', hard: 'つよい' }[level];
-  const s = mod.createGame([
-    { id: 'me', name: profile.name, seed: profile.seed, color: profile.color },
-    { id: 'cpu', name: `CPU（${lvName}）`, cpu: true, level, seed: 'cpu-' + level + Math.floor(Math.random() * 99), color: (profile.color + 1) % SEAT_COLORS.length },
-  ], settings, Date.now());
-  s.gameId = 'cpu' + Date.now().toString(36);
-  startController(g, mod, s, 'me');
-}
-
-function enterOnline(g, mod) {
-  mode = 'online';
-  curGame = g; curMod = mod;
+// ---------------- ルーム ----------------
+function enterRoom(b) {
+  backend = b;
   show('lobby');
-  online.watch(r => {
-    room = r;
-    if (!r) { toast('ルームがなくなりました'); exitToHub(); return; }
-    if (r.status === 'playing' && r.game) {
-      let state; try { state = mod.normalize(JSON.parse(r.game)); } catch (e) { return; }
-      if (!ctrl || state.gameId !== lastGameId) startController(g, mod, state, online.uid);
-      else ctrl.onState(state);
-    } else {
-      if (ctrl) { ctrl.destroy(); ctrl = null; lastGameId = null; hubBackground(); }
-      show('lobby');
-      renderLobby();
-    }
+  b.watch(r => onRoom(r));
+}
+
+async function onRoom(r) {
+  room = r;
+  if (!r) { toast('ルームがなくなりました'); return exitToTitle(); }
+  if (r.members && !r.members[me()] && backend.kind === 'online') { toast('ルームから外れました'); return exitToTitle(); }
+  if (r.status === 'playing' && r.game) {
+    const mod = await loadMod(r.gameKey);
+    let state; try { state = mod.normalize(JSON.parse(r.game)); } catch (e) { return; }
+    if (!ctrl || ctrlKey !== state.gameId) startController(r.gameKey, mod, state);
+    else ctrl.onState(state);
+  } else {
+    if (ctrl) { ctrl.destroy(); ctrl = null; ctrlKey = null; hubBackground(); }
+    show('lobby');
+    renderLobby();
+  }
+}
+
+function startController(key, mod, state) {
+  if (ctrl) ctrl.destroy();
+  show(null);
+  ctrlKey = state.gameId;
+  ctrl = mod.mount({
+    table, myId: me(), online: backend.kind === 'online',
+    act: a => backend.act(a, mod.applyAction, mod.normalize),
+    now: () => backend.now(),
+    isHost, driveCpu: isHost,
+    onExit: () => exitToTitle(),
+    onAgain: () => backend.update({ status: 'lobby', game: null }),
   });
+  ctrl.onState(state);
 }
 
 function renderLobby() {
-  const g = curGame;
-  const host = online.hostOf(room);
-  const ps = Object.entries(room.players || {}).sort((a, b) => a[1].joinedAt - b[1].joinedAt);
-  const isHost = host === online.uid;
-  const n = ps.filter(([, p]) => p.online !== false).length;
-  const slots = [];
-  for (let i = 0; i < Math.max(g.maxP || MAX_PLAYERS, ps.length); i++) {
-    const e = ps[i];
-    if (e) {
-      const [id, p] = e;
-      slots.push(`<div class="slot ${p.online === false ? 'off' : ''}"><div class="slot-av">${avatarSVG(p.seed ?? p.name, SEAT_COLORS[(p.color ?? i) % SEAT_COLORS.length])}</div>
-        <div class="slot-name">${esc(p.name)}${id === online.uid ? '<small>あなた</small>' : ''}</div>${id === host ? '<div class="slot-tag">ホスト</div>' : ''}${p.online === false ? '<div class="slot-tag off">切断中</div>' : ''}</div>`);
-    } else slots.push(`<div class="slot empty"><div class="slot-av">＋</div><div class="slot-name">まちうけ中…</div></div>`);
-  }
-  const setTxt = (g.settings || []).map(s => `${s.label}：${(s.options.find(o => o[0] === room.settings?.[s.key]) || s.options[0])[1]}`).join(' ／ ');
+  const r = room;
+  const g = gameByKey(r.gameKey) || GAMES[0];
+  const host = hostOf(r);
+  const amHost = host === me();
+  const members = Object.entries(r.members || {}).sort((a, b) => a[1].joinedAt - b[1].joinedAt);
+  const playersM = members.filter(([, m]) => !m.spectator);
+  const specs = members.filter(([, m]) => m.spectator);
+  const cpus = Object.entries(r.cpus || {}).sort((a, b) => a[1].addedAt - b[1].addedAt);
+  const count = roomPlayers(r).length;
+  const settings = (r.settings || {})[g.key] || {};
+  const mine = r.members?.[me()];
+
+  const gameTiles = GAMES.map(x => `<button class="pick-tile ${x.key === g.key ? 'sel' : ''} ${x.available ? '' : 'locked'}" data-k="${x.key}" ${amHost ? '' : 'disabled'}>
+      <div class="pt-icon">${x.icon}</div><div class="pt-name">${esc(x.name)}</div></button>`).join('');
+
+  const slot = (id, m, isCpu) => `<div class="slot ${m.online === false ? 'off' : ''} ${isCpu ? 'cpu' : ''}">
+      <div class="slot-av">${avatarSVG(m.seed ?? m.name, SEAT_COLORS[(m.color ?? 0) % SEAT_COLORS.length])}</div>
+      <div class="slot-name">${esc(m.name)}${id === me() ? '<small>あなた</small>' : ''}</div>
+      ${id === host ? '<div class="slot-tag">ホスト</div>' : ''}${m.online === false ? '<div class="slot-tag off">切断中</div>' : ''}
+      ${isCpu ? (amHost ? `<div class="cpu-ctl"><select data-cpulv="${id}">${Object.entries(LV).map(([k, l]) => `<option value="${k}" ${m.level === k ? 'selected' : ''}>${l}</option>`).join('')}</select><button class="x" data-cpudel="${id}">✕</button></div>` : `<div class="slot-lv">CPU・${LV[m.level]}</div>`) : ''}
+    </div>`;
+  const slots = [...playersM.map(([id, m]) => slot(id, m, false)), ...cpus.map(([id, c]) => slot(id, c, true))];
+  const canAddCpu = amHost && g.cpu && count < g.maxP;
+  if (canAddCpu) slots.push(`<button class="slot add" id="lAddCpu"><div class="slot-av">🤖</div><div class="slot-name">CPUを追加</div></button>`);
+
   $('lobbyBox').innerHTML = `
-    <div class="lobby-head"><div class="lh-icon">${g.icon}</div><div><div class="lh-name">${esc(g.name)}</div><div class="note">${esc(setTxt)}</div></div></div>
-    <div class="lobby-code"><span class="lc-label">ルームコード</span><span class="lc-code">${esc(online.code)}</span><button class="btn sm" id="lCopy">🔗 招待リンク</button></div>
-    <div class="slots">${slots.join('')}</div>
-    <p class="note center">${isHost ? `${n}人で開始できます（${g.players}）` : 'ホストの開始を待っています…'}</p>
-    <div class="btns"><button class="btn" id="lLeave">退出</button>${isHost ? `<button class="btn primary big" id="lStart" ${n < g.minP || n > g.maxP ? 'disabled' : ''}>ゲーム開始！</button>` : ''}</div>`;
-  $('lCopy').onclick = async () => {
-    const url = `${location.origin}${location.pathname}?room=${online.code}`;
+    <div class="lobby-top">
+      <div>${backend.kind === 'online' ? `<span class="lc-label">ルームコード</span><span class="lc-code">${esc(backend.code)}</span>` : '<span class="lc-code solo">ひとりで遊ぶ</span>'}</div>
+      ${backend.kind === 'online' ? '<button class="btn sm" id="lCopy">🔗 招待リンク</button>' : ''}
+    </div>
+    <div class="lobby-sec"><div class="sec-title">ゲーム${amHost ? 'をえらぶ' : '（ホストがえらびます）'}</div><div class="pick-row">${gameTiles}</div></div>
+    <div class="lobby-sec game-info">
+      <div class="gi-head"><div class="gi-icon">${g.icon}</div><div><div class="gi-name">${esc(g.name)}</div><div class="note">${esc(g.catch)}</div>
+        <div class="dh-chips"><span>${esc(g.genre)}</span><span>👥 ${esc(g.players)}</span>${g.time ? `<span>⏱ ${esc(g.time)}</span>` : ''}</div></div></div>
+      ${(g.settings || []).map(s => `<label class="field small">${esc(s.label)}<select data-set="${s.key}" ${amHost ? '' : 'disabled'}>${s.options.map(([v, l]) => `<option value="${v}" ${(settings[s.key] || s.options[0][0]) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`).join('')}
+      <button class="btn sm" id="lRules">📖 あそびかた</button>
+    </div>
+    <div class="lobby-sec"><div class="sec-title">プレイヤー <span class="cnt ${count < g.minP || count > g.maxP ? 'bad' : ''}">${count}/${g.maxP}人</span></div><div class="slots">${slots.join('')}</div></div>
+    <div class="lobby-sec"><div class="sec-title">👀 観戦</div><div class="spec-row">${specs.map(([id, m]) => `<span class="spec-chip"><span class="sc-av">${avatarSVG(m.seed ?? m.name, SEAT_COLORS[(m.color ?? 0) % SEAT_COLORS.length])}</span>${esc(m.name)}${id === me() ? '（あなた）' : ''}</span>`).join('') || '<span class="note">観戦している人はいません</span>'}</div>
+      ${backend.kind === 'online' ? `<button class="btn sm" id="lSpec">${mine?.spectator ? '🎮 プレイヤーとして参加' : '👀 観戦にまわる'}</button>` : ''}</div>
+    <p class="note center">${amHost ? (count < g.minP ? `あと${g.minP - count}人必要です（CPUも追加できます）` : count > g.maxP ? `${g.maxP}人までです` : '準備ができたらスタート！') : 'ホストの開始を待っています…'}</p>
+    <div class="btns"><button class="btn" id="lLeave">退出</button>${amHost ? `<button class="btn primary big" id="lStart" ${count < g.minP || count > g.maxP || !g.available ? 'disabled' : ''}>ゲーム開始！</button>` : ''}</div>`;
+
+  const box = $('lobbyBox');
+  box.querySelectorAll('.pick-tile').forEach(el => el.onclick = () => {
+    const x = gameByKey(el.dataset.k);
+    if (!x.available) { Sfx.bad(); return toast(`${x.name} はじゅんび中です`); }
+    Sfx.select(); backend.update({ gameKey: x.key });
+  });
+  box.querySelectorAll('[data-set]').forEach(el => el.onchange = () => backend.update({ [`settings/${g.key}/${el.dataset.set}`]: el.value }));
+  box.querySelectorAll('[data-cpulv]').forEach(el => el.onchange = () => backend.update({ [`cpus/${el.dataset.cpulv}/level`]: el.value, [`cpus/${el.dataset.cpulv}/name`]: cpuName(el.dataset.cpulv, el.value) }));
+  box.querySelectorAll('[data-cpudel]').forEach(el => el.onclick = () => { Sfx.click(); backend.update({ [`cpus/${el.dataset.cpudel}`]: null }); });
+  const add = $('lAddCpu');
+  if (add) add.onclick = () => {
+    Sfx.pop();
+    const id = 'cpu' + Date.now().toString(36);
+    const used = new Set(Object.values(r.cpus || {}).map(c => c.base));
+    const base = CPU_NAMES.find(n => !used.has(n)) || 'CPU';
+    const level = localStorage.getItem('bg_cpulv') || 'normal';
+    backend.update({ [`cpus/${id}`]: { base, name: `${base}`, level, seed: 'cpu-' + base + Math.floor(Math.random() * 999), color: (Object.keys(r.cpus || {}).length + 2) % SEAT_COLORS.length, addedAt: Date.now() } });
+  };
+  function cpuName(id) { return r.cpus[id].base || r.cpus[id].name; }
+  $('lRules').onclick = async () => {
+    const mod = await loadMod(g.key);
+    openModal(`<h2>${esc(g.name)} のあそびかた</h2><div class="rules">${mod.rulesHTML || ''}</div><div class="btns"><button class="btn primary" id="mClose">とじる</button></div>`, b => b.querySelector('#mClose').onclick = closeModal);
+  };
+  const spec = $('lSpec');
+  if (spec) spec.onclick = () => { Sfx.click(); backend.update({ [`members/${me()}/spectator`]: !mine?.spectator }); };
+  const copy = $('lCopy');
+  if (copy) copy.onclick = async () => {
+    const url = `${location.origin}${location.pathname}?room=${backend.code}`;
     try { await navigator.clipboard.writeText(url); toast('招待リンクをコピーしました'); } catch (e) { toast(url, 5000); }
   };
-  $('lLeave').onclick = () => exitToHub();
+  $('lLeave').onclick = () => exitToTitle();
   const st = $('lStart');
   if (st) st.onclick = async () => {
     try {
-      const players = online.roomPlayers(room);
-      const s = curMod.createGame(players, room.settings || {}, online.now() + 1500);
-      await online.start(s);
-    } catch (e) { toast(e.message); }
+      st.disabled = true;
+      const mod = await loadMod(g.key);
+      const players = roomPlayers(room);
+      const s = mod.createGame(players, ((room.settings || {})[g.key]) || {}, backend.now() + 2000);
+      s.gameId = Date.now().toString(36);
+      await backend.update({ status: 'playing', game: JSON.stringify(s) });
+    } catch (e) { toast(e.message); st.disabled = false; }
   };
 }
 
-async function exitToHub() {
-  if (ctrl) { ctrl.destroy(); ctrl = null; }
-  if (mode === 'online') await online.leave();
-  mode = null; room = null; lastGameId = null;
+function hubBackground() {
+  table.clear();
+  loadMod('tagiron').then(m => { if (!ctrl && m.decorate) m.decorate(table); });
+}
+
+async function exitToTitle() {
+  if (ctrl) { ctrl.destroy(); ctrl = null; ctrlKey = null; }
+  if (backend) { try { await backend.leave(); } catch (e) {} }
+  backend = null; room = null;
   closeModal();
   show('hub');
   hubBackground();
@@ -225,23 +217,14 @@ async function exitToHub() {
 (async () => {
   try { await Promise.race([Promise.all([document.fonts.load('900 40px "M PLUS Rounded 1c"'), document.fonts.load('700 40px "M PLUS Rounded 1c"'), document.fonts.load('40px "Dela Gothic One"')]), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
   renderProfile();
-  renderGrid();
+  renderShowcase();
   hubBackground();
   show('hub');
   window.__bootOk = true;
   $('bootError')?.classList.add('hidden');
+  if (!onlineAvailable) { $('onlineBox').classList.add('disabled'); $('onlineNote').classList.remove('hidden'); }
   const qsRoom = new URLSearchParams(location.search).get('room');
   if (qsRoom) { $('joinCode').value = qsRoom.toUpperCase(); toast('ルームコードを入れました。「参加」を押してね'); }
   else if (onlineAvailable && localStorage.getItem('bg_room')) $('joinCode').value = localStorage.getItem('bg_room');
-  if (!onlineAvailable) $('joinBar').classList.add('disabled');
-  // デバッグ用（コンソールから）：__bg.debug(3) で3人戦の画面確認
-  window.__bg = {
-    table, get ctrl() { return ctrl; },
-    async debug(n = 3) {
-      const g = GAMES[0], mod = await g.load(); mode = 'cpu';
-      const s = mod.createGame([...Array(n)].map((_, i) => ({ id: i ? 'p' + i : 'me', name: i ? 'P' + (i + 1) : profile.name, seed: 'd' + i, color: i })), {}, Date.now());
-      s.players.sort((a, b) => (a.id === 'me' ? -1 : b.id === 'me' ? 1 : 0)); s.gameId = 'dbg' + Date.now();
-      startController(g, mod, s, 'me'); return s;
-    },
-  };
+  window.__bg = { table, get ctrl() { return ctrl; }, get room() { return room; }, get backend() { return backend; } };
 })();

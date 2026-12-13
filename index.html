@@ -19,21 +19,29 @@
 <div id="stage"></div>
 <div id="overlay"></div>
 
-<!-- ===== タイトル（ゲーム一覧） ===== -->
+<!-- ===== タイトル ===== -->
 <section id="hub" class="screen hidden">
   <header class="hub-head">
-    <div class="logo"><span class="logo-main">ボードゲーム大全</span><span class="logo-sub">ONLINE</span></div>
+    <div></div>
     <button id="profileChip" class="profile-chip"></button>
   </header>
   <main class="hub-main">
-    <div class="shelf-title">あそぶゲームをえらんでね</div>
-    <div id="gameGrid" class="game-grid"></div>
+    <div class="logo big"><span class="logo-main">ボードゲーム大全</span><span class="logo-sub">ONLINE</span></div>
+    <div id="showcase" class="showcase"></div>
+    <div class="title-actions">
+      <div class="ta-card" id="onlineBox">
+        <div class="ta-title">🌐 みんなで遊ぶ</div>
+        <button id="btnCreate" class="btn primary big">ルームをつくる</button>
+        <div class="join-row"><input id="joinCode" maxlength="4" placeholder="コード" autocomplete="off"><button id="btnJoin" class="btn green">参加</button></div>
+        <p class="note hidden" id="onlineNote">js/firebase-config.js を設定するとオンラインで遊べます</p>
+      </div>
+      <div class="ta-card">
+        <div class="ta-title">🤖 ひとりで遊ぶ</div>
+        <p class="note">CPUを追加して、この端末だけで遊べます</p>
+        <button id="btnSolo" class="btn big">ひとりで遊ぶ</button>
+      </div>
+    </div>
   </main>
-  <footer id="joinBar" class="join-bar">
-    <span class="jb-label">🌐 ルームに参加</span>
-    <input id="joinCode" maxlength="4" placeholder="コード" autocomplete="off">
-    <button id="joinBtn" class="btn green">参加</button>
-  </footer>
 </section>
 
 <!-- ===== ロビー ===== -->

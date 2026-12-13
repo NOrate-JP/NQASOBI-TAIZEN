@@ -182,6 +182,7 @@ export function currentPlayer(s) { return s.players[s.turn]; }
 export function playerById(s, id) { return s.players.find(p => p.id === id); }
 
 // 誰が回答するか
+export const answersFor = (...a) => answerersFor(...a);
 export function answerersFor(s, askerId, cardId) {
   const n = s.players.length;
   if (cardId && CARD_BY_ID[cardId]?.shared) return s.players.map(p => p.id);
@@ -422,7 +423,28 @@ export function candidates(s, myId) {
   return [...seen.values()];
 }
 
-// 位置ごとの「ありうる数字+色」（メモ用アシスト）
+// 3-4人戦のCPU用：ほかの各プレイヤーについて、回答と矛盾しない手札の一覧
+export function otherHands(s, myId) {
+  const myMask = maskOf(s.hands[myId]);
+  const unknown = [...Array(TILE_COUNT).keys()].filter(id => !(myMask & (1 << id)));
+  const res = {};
+  for (const p of s.players) {
+    if (p.id === myId) continue;
+    const cons = [];
+    for (const e of s.log) if (e.t === 'q' && e.ans && e.ans[p.id] !== undefined) cons.push({ card: e.card, opt: e.opt, key: answerKey(e.ans[p.id]) });
+    const seen = new Map();
+    for (const c of combinations(unknown, s.handSize)) {
+      const h = sortHand(c);
+      if (!cons.every(k => answerKey(answerFor(k.card, k.opt, h)) === k.key)) continue;
+      const sig = handSig(h);
+      if (!seen.has(sig)) seen.set(sig, h);
+    }
+    res[p.id] = [...seen.values()];
+  }
+  return res;
+}
+
+// 位置ごとの「ありうる数字+色」
 export function possibleByPosition(cands, hs) {
   const res = Array.from({ length: hs }, () => new Set());
   for (const h of cands) h.forEach((id, i) => res[i].add(tileNum(id) + tileColor(id)));
