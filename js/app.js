@@ -121,7 +121,8 @@ function renderLobby() {
   const specs = members.filter(([, m]) => m.spectator);
   const cpus = Object.entries(r.cpus || {}).sort((a, b) => a[1].addedAt - b[1].addedAt);
   const count = roomPlayers(r).length;
-  const settings = (r.settings || {})[g.key] || {};
+  const settings = effSettings(g, r);
+  const vErr = g.validate ? g.validate(roomPlayers(r).length, settings) : '';
   const mine = r.members?.[me()];
 
   const gameTiles = GAMES.map(x => `<button class="pick-tile ${x.key === g.key ? 'sel' : ''} ${x.available ? '' : 'locked'}" data-k="${x.key}" ${amHost ? '' : 'disabled'}>
@@ -146,14 +147,15 @@ function renderLobby() {
     <div class="lobby-sec game-info">
       <div class="gi-head"><div class="gi-icon">${g.icon}</div><div><div class="gi-name">${esc(g.name)}</div><div class="note">${esc(g.catch)}</div>
         <div class="dh-chips"><span>${esc(g.genre)}</span><span>👥 ${esc(g.players)}</span>${g.time ? `<span>⏱ ${esc(g.time)}</span>` : ''}</div></div></div>
-      ${(g.settings || []).map(s => `<label class="field small">${esc(s.label)}<select data-set="${s.key}" ${amHost ? '' : 'disabled'}>${s.options.map(([v, l]) => `<option value="${v}" ${(settings[s.key] || s.options[0][0]) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`).join('')}
+      ${(g.settings || []).filter(s => !s.when || s.when(settings)).map(s => `<label class="field small">${esc(s.label)}<select data-set="${s.key}" ${amHost ? '' : 'disabled'}>${s.options.map(([v, l]) => `<option value="${v}" ${(settings[s.key] || s.options[0][0]) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`).join('')}
       <button class="btn sm" id="lRules">📖 あそびかた</button>
     </div>
     <div class="lobby-sec"><div class="sec-title">プレイヤー <span class="cnt ${count < g.minP || count > g.maxP ? 'bad' : ''}">${count}/${g.maxP}人</span></div><div class="slots">${slots.join('')}</div></div>
     <div class="lobby-sec"><div class="sec-title">👀 観戦</div><div class="spec-row">${specs.map(([id, m]) => `<span class="spec-chip"><span class="sc-av">${avatarSVG(m.seed ?? m.name, SEAT_COLORS[(m.color ?? 0) % SEAT_COLORS.length])}</span>${esc(m.name)}${id === me() ? '（あなた）' : ''}</span>`).join('') || '<span class="note">観戦している人はいません</span>'}</div>
       ${backend.kind === 'online' ? `<button class="btn sm" id="lSpec">${mine?.spectator ? '🎮 プレイヤーとして参加' : '👀 観戦にまわる'}</button>` : ''}</div>
+    ${vErr && count >= g.minP && count <= g.maxP ? `<p class="note center" style="color:var(--red)">${esc(vErr)}</p>` : ''}
     <p class="note center">${amHost ? (count < g.minP ? `あと${g.minP - count}人必要です（CPUも追加できます）` : count > g.maxP ? `${g.maxP}人までです` : '準備ができたらスタート！') : 'ホストの開始を待っています…'}</p>
-    <div class="btns"><button class="btn" id="lLeave">退出</button>${amHost ? `<button class="btn primary big" id="lStart" ${count < g.minP || count > g.maxP || !g.available ? 'disabled' : ''}>ゲーム開始！</button>` : ''}</div>`;
+    <div class="btns"><button class="btn" id="lLeave">退出</button>${amHost ? `<button class="btn primary big" id="lStart" ${count < g.minP || count > g.maxP || !g.available || vErr ? 'disabled' : ''}>ゲーム開始！</button>` : ''}</div>`;
 
   const box = $('lobbyBox');
   box.querySelectorAll('.pick-tile').forEach(el => el.onclick = () => {
@@ -192,11 +194,19 @@ function renderLobby() {
       st.disabled = true;
       const mod = await loadMod(g.key);
       const players = roomPlayers(room);
-      const s = mod.createGame(players, ((room.settings || {})[g.key]) || {}, backend.now() + 2000);
+      const s = mod.createGame(players, effSettings(g, room), backend.now() + 2000);
       s.gameId = Date.now().toString(36);
       await backend.update({ status: 'playing', game: JSON.stringify(s) });
     } catch (e) { toast(e.message); st.disabled = false; }
   };
+}
+
+// 未設定の項目は最初の選択肢を使う
+function effSettings(g, r) {
+  const cur = ((r.settings || {})[g.key]) || {};
+  const o = {};
+  for (const st of g.settings || []) o[st.key] = cur[st.key] || st.options[0][0];
+  return o;
 }
 
 function hubBackground() {

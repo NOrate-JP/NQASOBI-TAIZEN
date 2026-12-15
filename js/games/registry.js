@@ -22,6 +22,25 @@ const yomenIcon = `<svg viewBox="0 0 120 120"><defs><linearGradient id="yg" x1="
   </g>
   <text x="60" y="108" font-size="16" font-weight="900" text-anchor="middle" fill="#fff" font-family="Dela Gothic One, sans-serif">YOMEN</text></svg>`;
 
+const nanaIcon = `<svg viewBox="0 0 120 120"><defs><linearGradient id="ng" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff9a5a"/><stop offset="1" stop-color="#ff5f8f"/></linearGradient>
+  <linearGradient id="ngold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3a8"/><stop offset=".5" stop-color="#f5c400"/><stop offset="1" stop-color="#d79a00"/></linearGradient></defs>
+  <rect width="120" height="120" rx="26" fill="url(#ng)"/>
+  <g transform="translate(60 62)">
+    <g transform="rotate(-22) translate(-38 -30)"><rect width="34" height="48" rx="6" fill="#fff"/><text x="17" y="33" font-size="24" font-weight="900" text-anchor="middle" fill="#3d8bff" font-family="M PLUS Rounded 1c, sans-serif">3</text></g>
+    <g transform="rotate(22) translate(4 -30)"><rect width="34" height="48" rx="6" fill="#fff"/><text x="17" y="33" font-size="24" font-weight="900" text-anchor="middle" fill="#2fbf71" font-family="M PLUS Rounded 1c, sans-serif">4</text></g>
+    <g transform="translate(-18 -36)"><rect width="36" height="52" rx="6" fill="url(#ngold)" stroke="#fff" stroke-width="3"/><text x="18" y="37" font-size="28" font-weight="900" text-anchor="middle" fill="#fff" stroke="#b07a00" stroke-width="1.5" font-family="M PLUS Rounded 1c, sans-serif">7</text></g>
+  </g>
+  <text x="60" y="108" font-size="15" font-weight="900" text-anchor="middle" fill="#fff" font-family="M PLUS Rounded 1c, sans-serif">ナナ</text></svg>`;
+
+const algoIcon = `<svg viewBox="0 0 120 120"><defs><linearGradient id="ag" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4dd0e1"/><stop offset="1" stop-color="#2962ff"/></linearGradient></defs>
+  <rect width="120" height="120" rx="26" fill="url(#ag)"/>
+  <g transform="translate(16 26)">
+    <rect x="0" y="6" width="24" height="36" rx="5" fill="#1d1d22" stroke="#fff" stroke-width="2"/><text x="12" y="31" font-size="17" font-weight="900" text-anchor="middle" fill="#fff" font-family="M PLUS Rounded 1c, sans-serif">2</text>
+    <rect x="30" y="6" width="24" height="36" rx="5" fill="#fbfbf7" stroke="#fff" stroke-width="2"/><text x="42" y="31" font-size="17" font-weight="900" text-anchor="middle" fill="#1d1d22" font-family="M PLUS Rounded 1c, sans-serif">?</text>
+    <rect x="60" y="6" width="24" height="36" rx="5" fill="#1d1d22" stroke="#ffd23f" stroke-width="3"/><text x="72" y="31" font-size="17" font-weight="900" text-anchor="middle" fill="#ffd23f" font-family="M PLUS Rounded 1c, sans-serif">?</text>
+  </g>
+  <text x="60" y="106" font-size="17" font-weight="900" text-anchor="middle" fill="#fff" font-family="M PLUS Rounded 1c, sans-serif">アルゴ</text></svg>`;
+
 const moaiIcon = `<svg viewBox="0 0 120 120"><defs><linearGradient id="mg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fd3ff"/><stop offset="1" stop-color="#ffd59a"/></linearGradient></defs>
   <rect width="120" height="120" rx="26" fill="url(#mg)"/>
   <path d="M44 22 Q60 14 76 22 L80 70 Q78 92 60 96 Q42 92 40 70Z" fill="#8a8f98"/>
@@ -44,6 +63,31 @@ export const GAMES = [
     catch: 'ついたての裏に組まれたブロックを、横や上からの景色だけで当てよう！',
     icon: yomenIcon, available: true,
     load: () => import('./yomen/index.js'),
+  },
+  {
+    key: 'nana', name: 'ナナ カードゲーム', kana: 'ナナ', genre: '記憶・推理', players: '2〜6人', minP: 2, maxP: 6, time: '15分', cpu: true,
+    catch: '手札の「一番小さい／一番大きい」と場札をめくって、同じ数字を3枚そろえよう！',
+    icon: nanaIcon, available: true,
+    settings: [
+      { key: 'ruleset', label: 'ルール', options: [['nana', 'ナナルール（2〜5人）'], ['simple', 'TRIO SIMPLE（3〜6人）'], ['spicy', 'TRIO SPICY（3〜6人）']] },
+      { key: 'christmas', label: 'クリスマスルール（ナナ限定）', when: s => s.ruleset === 'nana', options: [['off', 'なし'], ['on', 'あり（2・4・6・8・10をそろえたら手札を左隣へ）']] },
+      { key: 'team', label: 'タッグマッチ（TRIO限定・4人/6人）', when: s => s.ruleset !== 'nana', options: [['off', 'なし'], ['on', 'あり（向かいの人とペア）']] },
+    ],
+    validate: (n, s) => {
+      if (s.ruleset === 'nana' && n > 5) return 'ナナルールは5人までです（6人はTRIOルールで）';
+      if (s.ruleset !== 'nana' && n < 3) return 'TRIOルールは3人からです（2人はナナルールで）';
+      if (s.ruleset !== 'nana' && s.team === 'on' && n !== 4 && n !== 6) return 'タッグマッチは4人か6人で遊べます';
+      return '';
+    },
+    load: () => import('./nana/index.js'),
+  },
+  {
+    key: 'algo', name: 'アルゴ', kana: 'アルゴ', genre: '推理', players: '2〜4人', minP: 2, maxP: 4, time: '15分', cpu: true,
+    catch: '並び順をヒントに、相手の伏せたカードの数字を当てよう！',
+    icon: algoIcon, available: true,
+    settings: [{ key: 'tag', label: 'タッグバトル（4人・2対2）', options: [['off', 'なし'], ['on', 'あり（向かいの人とペア・トスあり）']] }],
+    validate: (n, s) => (s.tag === 'on' && n !== 4 ? 'タッグバトルは4人で遊べます' : ''),
+    load: () => import('./algo/index.js'),
   },
   { key: 'moai', name: 'モアイロンリ', kana: 'モアイロンリ', genre: '論理パズル', players: '-', catch: 'じゅんび中', icon: moaiIcon, available: false },
 ];

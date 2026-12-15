@@ -473,3 +473,28 @@ input:focus, select:focus { border-color: var(--blue); background: #fff; }
   #gameHud.memo-open.log-open .side-panel { bottom: 350px; }
   #gameHud.memo-open .hint-pill { display: none; }
 }
+/* ===== ナナ ===== */
+.end-chip { position: absolute; left: 0; top: 0; translate: -50% -100%; border: 3px solid #fff; background: var(--blue); color: #fff; font-weight: 900; font-size: 14px; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,.35); pointer-events: auto; font-family: inherit; animation: popIn .2s; }
+.end-chip:hover { background: var(--orange); }
+.end-chip:active { transform: scale(.9); }
+.nn-chips { position: absolute; top: calc(66px + env(safe-area-inset-top)); left: 12px; display: flex; flex-direction: column; gap: 4px; pointer-events: none !important; }
+.nn-row { background: rgba(255,255,255,.92); border-radius: 999px; padding: 3px 10px; font-size: 12px; display: flex; align-items: center; gap: 4px; box-shadow: 0 3px 8px rgba(0,0,0,.2); }
+.nn-row b { margin-right: 4px; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nn-row i, .trio-badges i { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; color: #fff; font-style: normal; font-weight: 900; font-size: 11px; align-items: center; justify-content: center; border: 2px solid #fff; }
+.trio-badges { display: flex; gap: 1px; }
+.tchip-n { display: inline-flex; width: 22px; height: 22px; border-radius: 6px; color: #fff; font-weight: 900; font-size: 12px; align-items: center; justify-content: center; margin: 0 1px; }
+.tchip-n.big { width: 32px; height: 32px; font-size: 16px; }
+.swap-hand { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 12px; }
+.swap-card { width: 54px; height: 76px; border-radius: 10px; border: 3px solid var(--c); background: #fff; color: var(--c); font-size: 28px; font-weight: 900; cursor: pointer; font-family: inherit; box-shadow: 0 4px 0 #ddd; }
+.swap-card:hover { transform: translateY(-4px); }
+@media (max-width: 640px) { .nn-chips { top: auto; bottom: calc(110px + env(safe-area-inset-bottom)); } }
+
+/* ===== アルゴ ===== */
+.ag-chip { display: inline-flex; width: 24px; height: 32px; border-radius: 5px; align-items: center; justify-content: center; font-weight: 900; font-size: 14px; margin: 1px; vertical-align: middle; box-shadow: 0 0 0 1px #bbb; }
+.ag-chip.b { background: #1d1d22; color: #fff; } .ag-chip.w { background: #fbfbf7; color: #1d1d22; }
+.ag-pick { width: 260px; margin-left: -130px; }
+.ag-nums { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-top: 6px; }
+.ag-num { height: 40px; border-radius: 8px; font-weight: 900; font-size: 18px; cursor: pointer; font-family: inherit; border: 2px solid #ccc; }
+.ag-num.b { background: #1d1d22; color: #fff; } .ag-num.w { background: #fbfbf7; color: #1d1d22; }
+.ag-num:hover { border-color: var(--blue); transform: translateY(-2px); }
+.ag-num.ng { opacity: .3; text-decoration: line-through; }

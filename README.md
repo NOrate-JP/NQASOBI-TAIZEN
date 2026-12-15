@@ -1,7 +1,7 @@
 # ボードゲーム大全 ONLINE
 
 いろいろなボードゲームをブラウザで遊べるWebアプリ（アソビ大全風の3Dテーブル）。
-現在遊べるゲーム：**TAGIRON**（2〜4人）・**YOMEN**（2人）。モアイロンリは準備中。
+現在遊べるゲーム：**TAGIRON**（2〜4人）・**YOMEN**（2人）・**ナナ カードゲーム**（2〜6人）・**アルゴ**（2〜4人・タッグバトル）。モアイロンリは準備中。
 
 ## ファイル構成
 ```
@@ -16,6 +16,8 @@ js/core/sfx.js             効果音
 js/games/registry.js       ゲーム一覧（ここに追加するとタイトルに並ぶ）
 js/games/tagiron/          TAGIRON（rules / cpu / textures / index）
 js/games/yomen/            YOMEN（rules / cpu / index）
+js/games/nana/             ナナ カードゲーム（ナナ/TRIO SIMPLE/SPICY・クリスマス・タッグマッチ）
+js/games/algo/             アルゴ（2〜4人・タッグバトル）
 js/firebase-config.js      Firebase 設定（各自用意。sample をコピー）
 database.rules.json        Realtime Database ルール例
 ```
